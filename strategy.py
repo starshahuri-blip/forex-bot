@@ -1,5 +1,13 @@
 """Indicators and the entry signal. Shared by the live bot and the backtest."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+try:
+    from zoneinfo import ZoneInfo
+    NY = ZoneInfo("America/New_York")
+except Exception:
+    NY = timezone(timedelta(hours=-5))
+
+NEWS_ET = [(8 * 60 + 15, 9 * 60), (9 * 60 + 45, 10 * 60 + 30), (13 * 60 + 45, 14 * 60 + 45)]
 
 GRAN_SECONDS = {"M5": 300, "M10": 600, "M15": 900}
 
@@ -115,3 +123,40 @@ def usd_direction(pair, side):
     if quote == "USD":
         return -side
     return 0
+
+
+def news_blackout(dt):
+    """True during the windows around scheduled US news (New York time)."""
+    et = dt.astimezone(NY)
+    m = et.hour * 60 + et.minute
+    return any(a <= m < b for a, b in NEWS_ET)
+
+
+def daily_trends(daily_candles, n):
+    """{UTC date 'YYYY-MM-DD': +1/-1} trend to use ON that date, from the PREVIOUS completed day:
+    +1 if that day closed above its n-day average, -1 if below."""
+    done = [c for c in daily_candles if c.get("complete")]
+    closes = [float(c["mid"]["c"]) for c in done]
+    dates = [c["time"][:10] for c in done]
+    e = ema(closes, n)
+    out = {}
+    for j in range(len(done)):
+        if e[j] is None:
+            continue
+        nxt = (parse_time(done[j]["time"]) + timedelta(days=1)).strftime("%Y-%m-%d")
+        out[nxt] = 1 if closes[j] > e[j] else -1
+    return out
+
+
+def fetch_daily(api, pair, count):
+    """Daily candles aligned to UTC midnight (same days as the research)."""
+    return api.candles(pair, "D", count=count, price="M", dailyAlignment=0, alignmentTimezone="UTC")
+
+
+def filters_ok(dt, side, trend, cfg):
+    """Chart and news filters. dt = entry time, trend = today's daily trend (+1/-1/None)."""
+    if getattr(cfg, "NEWS_BLACKOUT", False) and news_blackout(dt):
+        return False
+    if getattr(cfg, "DAILY_TREND_FILTER", False) and trend != side:
+        return False
+    return True

@@ -21,6 +21,11 @@ MAX_BAR_ATR = 2.5             # skip freak candles (news spikes)
 MIN_STOP_PIPS = 5.0           # never use a stop tighter than this
 MAX_SPREAD_FRAC = 0.25        # skip if the spread costs more than 25% of the stop (was 12%: blocked ~90% of signals)
 
+# ---------- Chart and news filters (added Dec 13) ----------
+DAILY_TREND_FILTER = True     # only buy when the daily chart is above its 20-day average, only sell below
+DAILY_EMA = 20
+NEWS_BLACKOUT = True          # no new trades around US news: 8:15-9:00, 9:45-10:30, 13:45-14:45 New York time
+
 # ---------- Trading hours (UTC) ----------
 SESSION_START_UTC = 7         # London open
 SESSION_END_UTC = 19          # no new trades after this hour

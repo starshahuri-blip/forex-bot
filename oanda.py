@@ -84,8 +84,9 @@ class Oanda:
         r = self._req("GET", self._acct("/instruments"), {"instruments": ",".join(pairs)})
         return {i["name"]: i for i in r["instruments"]}
 
-    def candles(self, pair, gran, count=None, frm=None, price="M"):
+    def candles(self, pair, gran, count=None, frm=None, price="M", **extra):
         params = {"granularity": gran, "price": price}
+        params.update(extra)
         if count:
             params["count"] = count
         if frm:

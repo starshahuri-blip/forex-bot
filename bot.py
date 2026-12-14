@@ -19,8 +19,8 @@ from logging.handlers import RotatingFileHandler
 
 import config as cfg
 from oanda import Oanda, OandaError, load_env
-from strategy import (GRAN_SECONDS, Indicators, in_session, must_flatten,
-                      parse_time, signal, usd_direction)
+from strategy import (GRAN_SECONDS, Indicators, daily_trends, fetch_daily, filters_ok,
+                      in_session, must_flatten, parse_time, signal, usd_direction)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STOP_FILE = os.path.join(HERE, "STOP")     # create this file = close everything and pause
@@ -51,6 +51,7 @@ class Bot:
         self.specs = api.instruments(cfg.PAIRS)
         self.last_bar = {}
         self.idle_reason = None
+        self.trend_cache = {}                     # pair -> (date, trend)
         self.state = {}
         if os.path.exists(STATE_FILE):
             try:
@@ -101,6 +102,16 @@ class Bot:
                 m = c["mid"]
                 out.append({"t": t, "h": float(m["h"]), "l": float(m["l"]), "c": float(m["c"])})
         return out
+
+    def trend(self, pair, now):
+        """Today's daily-chart trend for a pair (+1 up, -1 down), fetched once a day."""
+        today = now.strftime("%Y-%m-%d")
+        hit = self.trend_cache.get(pair)
+        if hit and hit[0] == today:
+            return hit[1]
+        tr = daily_trends(fetch_daily(self.api, pair, cfg.DAILY_EMA + 30), cfg.DAILY_EMA).get(today)
+        self.trend_cache[pair] = (today, tr)
+        return tr
 
     # ---------- one wake-up ----------
     def cycle(self):
@@ -188,6 +199,12 @@ class Bot:
             if not sig:
                 continue
             side, atr = sig
+            tr = self.trend(pair, now) if getattr(cfg, "DAILY_TREND_FILTER", False) else None
+            if not filters_ok(now, side, tr, cfg):
+                log.info("%s signal skipped: %s", pair, "news window" if
+                         (getattr(cfg, "NEWS_BLACKOUT", False) and not filters_ok(now, side, side, cfg))
+                         else "against the daily trend")
+                continue
             d_usd = usd_direction(pair, side)
             if d_usd and usd_dirs.count(d_usd) >= cfg.MAX_SAME_USD_DIRECTION:
                 log.info("%s signal skipped: too many trades leaning the same way on the dollar", pair)

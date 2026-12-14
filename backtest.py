@@ -12,7 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 import config as cfg
 from oanda import Oanda, load_env
-from strategy import GRAN_SECONDS, Indicators, in_session, must_flatten, parse_time, signal
+from strategy import (GRAN_SECONDS, Indicators, daily_trends, fetch_daily, filters_ok, in_session,
+                      must_flatten, parse_time, signal)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -40,7 +41,7 @@ def fetch(api, pair, days):
     return out
 
 
-def simulate(bars, pip):
+def simulate(bars, pip, trends=None):
     """Returns a list of (close_time, R) for one pair."""
     h = [(b["bh"] + b["ah"]) / 2 for b in bars]
     l = [(b["bl"] + b["al"]) / 2 for b in bars]
@@ -55,6 +56,8 @@ def simulate(bars, pip):
             if not sig or not in_session(nb["t"], cfg):
                 continue
             side, atr = sig
+            if not filters_ok(nb["t"], side, (trends or {}).get(nb["t"].strftime("%Y-%m-%d")), cfg):
+                continue
             d = max(cfg.STOP_ATR * atr, cfg.MIN_STOP_PIPS * pip)
             if nb["ao"] - nb["bo"] > cfg.MAX_SPREAD_FRAC * d:
                 continue
@@ -113,11 +116,13 @@ def main():
     env = load_env(os.path.join(HERE, ".env"))
     api = Oanda(env["OANDA_TOKEN"], env["OANDA_ACCOUNT"], env.get("OANDA_ENV", "practice"))
     specs = api.instruments(cfg.PAIRS)
-    print("Backtest: last %d days, %s bars, real bid/ask prices\n" % (days, cfg.GRANULARITY))
+    print("Backtest: last %d days, %s bars, real bid/ask prices | daily-trend filter %s | news blackout %s\n"
+          % (days, cfg.GRANULARITY, "ON" if cfg.DAILY_TREND_FILTER else "off", "ON" if cfg.NEWS_BLACKOUT else "off"))
     everything = []
     for pair in cfg.PAIRS:
         bars = fetch(api, pair, days)
-        res = simulate(bars, 10 ** specs[pair]["pipLocation"])
+        trends = daily_trends(fetch_daily(api, pair, days + cfg.DAILY_EMA + 30), cfg.DAILY_EMA)
+        res = simulate(bars, 10 ** specs[pair]["pipLocation"], trends)
         everything += res
         report(pair, stats([r for _, r in res]))
     everything.sort(key=lambda x: x[0])
@@ -129,7 +134,7 @@ def main():
               % (s["n"] / (days * 5.0 / 7), s["n"], days))
     if s:
         pct = s["total"] * cfg.RISK_PER_TRADE * 100
-        print("\nAt %.1f%% risk per trade that is roughly %+.1f%% on the account (not compounded),"
+        print("\nAt %.2f%% risk per trade that is roughly %+.1f%% on the account (not compounded),"
               % (cfg.RISK_PER_TRADE * 100, pct))
         print("with a worst drop of about %.1f%%." % (s["dd"] * cfg.RISK_PER_TRADE * 100))
         print("Note: the daily limits (max trades, loss cap, max 3 open) are not applied here.")
