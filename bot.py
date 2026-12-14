@@ -113,6 +113,42 @@ class Bot:
         self.trend_cache[pair] = (today, tr)
         return tr
 
+    def notify_closed(self, closed, nav):
+        """Telegram message for every trade OANDA closed (stop, target or bot) since last check."""
+        seen = self.state.get("seen_closed")
+        ids = [t["id"] for t in closed]
+        if seen is None:                          # first run: don't replay old trades
+            self.state["seen_closed"] = ids
+            self.save_state()
+            return
+        new = [t for t in closed if t["id"] not in seen]
+        for t in sorted(new, key=lambda x: x.get("closeTime", "")):
+            pl = float(t.get("realizedPL", 0)) + float(t.get("financing", 0))
+            side = "BUY" if float(t.get("initialUnits", "0")) > 0 else "SELL"
+            self.alert("%s %s %s closed %+.2f USD | account %.2f"
+                       % ("WIN " if pl > 0 else "LOSS", side, t["instrument"], pl, nav))
+        if new:
+            self.state["seen_closed"] = (seen + [t["id"] for t in new])[-500:]
+            self.save_state()
+
+    def daily_summary(self, now, closed, pls, nav, day_start):
+        """One Telegram message after the trading day ends (weekdays)."""
+        today = now.strftime("%Y-%m-%d")
+        if now.weekday() > 4 or now.hour < cfg.FLATTEN_UTC or self.state.get("summary_sent") == today:
+            return
+        wins = sum(1 for p in pls if p > 0)
+        msg = ("DAILY SUMMARY %s: %d trades, %d wins, %d losses | today %+.2f USD (%+.2f%%) | account %.2f"
+               % (today, len(pls), wins, len(pls) - wins, sum(pls),
+                  100 * sum(pls) / day_start if day_start > 0 else 0, nav))
+        if pls:
+            by = {}
+            for t, p in zip(closed, pls):
+                by[t["instrument"]] = by.get(t["instrument"], 0) + p
+            msg += " | " + ", ".join("%s %+.0f" % (k.replace("_", "/"), v) for k, v in sorted(by.items()))
+        self.alert(msg)
+        self.state["summary_sent"] = today
+        self.save_state()
+
     # ---------- one wake-up ----------
     def cycle(self):
         now = datetime.now(timezone.utc)
@@ -143,7 +179,9 @@ class Bot:
             return self.idle("HALTED after max drawdown. Delete the HALT file to resume", trades)
 
         # --- today's results, rebuilt from OANDA's own records ---
-        closed = [t for t in self.api.closed_trades(100) if t.get("closeTime", "")[:10] == today]
+        all_closed = self.api.closed_trades(100)
+        self.notify_closed(all_closed, nav)
+        closed = [t for t in all_closed if t.get("closeTime", "")[:10] == today]
         closed.sort(key=lambda t: t["closeTime"], reverse=True)
         pls = [float(t.get("realizedPL", 0)) + float(t.get("financing", 0)) for t in closed]
         day_start = balance - sum(pls)
@@ -165,6 +203,8 @@ class Bot:
             return self.idle("Daily loss limit hit; back tomorrow", trades)
 
         if must_flatten(now, cfg):
+            if not trades:                        # wait until the evening close is done
+                self.daily_summary(now, closed, pls, nav, day_start)
             return self.idle("Outside trading hours", trades)
 
         self.idle_reason = None
