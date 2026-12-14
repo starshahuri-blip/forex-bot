@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "bot.log")
 ENV = os.path.join(HERE, ".env")
 START_BALANCE = 100000.0          # practice account's opening balance
+DATA_MODE_START = "2026-12-14T02"  # trades opened after this use the smaller data-mode risk
 
 
 def sh(cmd):
@@ -41,14 +42,16 @@ def summarize(trades, bal):
     pls = [float(t.get("realizedPL", 0)) + float(t.get("financing", 0)) for t in trades]
     if not pls:
         return "no closed trades"
+    # R = result divided by the amount risked; risk was 2% per trade before data mode (Dec 14, 2026)
+    rr = sum(p / ((0.02 if t["openTime"] < DATA_MODE_START else cfg.RISK_PER_TRADE) * bal)
+             for p, t in zip(pls, trades))
     wins = [p for p in pls if p > 0]
     loss = [p for p in pls if p <= 0]
     gw, gl = sum(wins), -sum(loss)
-    risk = cfg.RISK_PER_TRADE * bal
     pf = gw / gl if gl > 0 else float("inf")
     return ("%d trades | win %.0f%% | P&L %+.2f USD (%+.2f%%) | about %+.1fR | profit factor %.2f | "
             "avg win %+.0f, avg loss %+.0f"
-            % (len(pls), 100 * len(wins) / len(pls), sum(pls), 100 * sum(pls) / bal, sum(pls) / risk, pf,
+            % (len(pls), 100 * len(wins) / len(pls), sum(pls), 100 * sum(pls) / bal, rr, pf,
                gw / len(wins) if wins else 0, -gl / len(loss) if loss else 0))
 
 

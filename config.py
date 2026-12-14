@@ -3,7 +3,8 @@ ALL SETTINGS LIVE HERE. Change a number, save, restart the bot. Nothing else to 
 """
 
 # ---------- What to trade ----------
-PAIRS = ["EUR_USD", "GBP_USD", "USD_JPY", "AUD_USD"]   # major pairs, tightest spreads
+PAIRS = ["EUR_USD", "GBP_USD", "USD_JPY", "AUD_USD",     # major pairs, tightest spreads
+         "USD_CAD", "USD_CHF", "NZD_USD"]                   # added Dec 13 for more trades (data mode)
 GRANULARITY = "M5"            # "M5" = 5-minute bars, "M10" = 10-minute bars
 
 # ---------- Strategy: trend breakout ----------
@@ -18,7 +19,7 @@ TARGET_R = 2.0                # take-profit = 2x the amount risked
 BREAKEVEN_AT_R = 1.0          # once up 1x risk, move stop to entry (trade can't lose)
 MAX_BAR_ATR = 2.5             # skip freak candles (news spikes)
 MIN_STOP_PIPS = 5.0           # never use a stop tighter than this
-MAX_SPREAD_FRAC = 0.12        # skip if the spread costs more than 12% of the stop
+MAX_SPREAD_FRAC = 0.25        # skip if the spread costs more than 25% of the stop (was 12%: blocked ~90% of signals)
 
 # ---------- Trading hours (UTC) ----------
 SESSION_START_UTC = 7         # London open
@@ -27,12 +28,12 @@ FLATTEN_UTC = 20              # close everything; never hold overnight
 FRIDAY_LAST_ENTRY_UTC = 16    # stop opening trades early on Friday
 
 # ---------- Guardrails (aggressive, but hard limits) ----------
-RISK_PER_TRADE = 0.02         # 2% of the account risked per trade
-MAX_OPEN_TRADES = 3           # at most 3 trades open at once (max 6% at risk)
-MAX_SAME_USD_DIRECTION = 2    # don't stack 3 bets that are all "dollar up" or "dollar down"
+RISK_PER_TRADE = 0.0025       # DATA MODE: 0.25% per trade so many trades can't trip the halts (was 2%)
+MAX_OPEN_TRADES = 4           # at most 4 trades open at once
+MAX_SAME_USD_DIRECTION = 3    # don't stack 4 bets that are all "dollar up" or "dollar down"
 MAX_LEVERAGE_PER_TRADE = 10   # cap on position size per trade
 MAX_MARGIN_USED = 0.70        # never use more than 70% of the account as margin
-MAX_TRADES_PER_DAY = 10
-MAX_CONSEC_LOSSES = 4         # 4 losses in a row -> done for the day
+MAX_TRADES_PER_DAY = 15
+MAX_CONSEC_LOSSES = 8         # 8 losses in a row -> done for the day
 DAILY_LOSS_LIMIT = 0.06       # down 6% today -> close everything, stop until tomorrow
 MAX_DRAWDOWN = 0.15           # down 15% from the account's high -> close everything, stop for good

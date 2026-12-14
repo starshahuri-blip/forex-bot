@@ -125,6 +125,9 @@ def main():
     print("-" * 86)
     report("ALL", s)
     if s:
+        print("\nAbout %.1f trades per trading day (%d trades over %d calendar days)"
+              % (s["n"] / (days * 5.0 / 7), s["n"], days))
+    if s:
         pct = s["total"] * cfg.RISK_PER_TRADE * 100
         print("\nAt %.1f%% risk per trade that is roughly %+.1f%% on the account (not compounded),"
               % (cfg.RISK_PER_TRADE * 100, pct))
